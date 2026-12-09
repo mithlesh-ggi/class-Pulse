@@ -80,3 +80,4 @@ try:
         _init_db.commit()
 finally:
     _init_db.close()
+
