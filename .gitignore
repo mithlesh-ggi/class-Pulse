@@ -1,0 +1,32 @@
+﻿# Python & Virtual Environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+.vite/
+
+# Environment Secrets
+.env
+backend/.env
+frontend/.env
+
+# Local Databases, Cached Videos & Logs
+storage/*.db
+storage/*.sqlite*
+storage/cache/
+*.log
+
+# Large YOLO Weights (auto-downloaded at runtime)
+*.pt
+ai/models/*.pt
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
