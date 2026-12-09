@@ -1,0 +1,27 @@
+﻿services:
+  - type: web
+    name: classpulse-backend
+    runtime: python
+    buildCommand: pip install -r backend/requirements.txt && pip install ultralytics opencv-python-headless numpy requests pymongo
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: DATABASE_URL
+        value: sqlite:///../storage/classpulse.db
+      - key: MONGODB_URI
+        sync: false
+      - key: SERVICE_API_KEY
+        value: classpulse-internal-service-key-2026
+
+  - type: web
+    name: classpulse-frontend
+    runtime: static
+    buildCommand: cd frontend && npm install && npm run build
+    staticPublishPath: frontend/dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        fromService:
+          type: web
+          name: classpulse-backend
+          property: url

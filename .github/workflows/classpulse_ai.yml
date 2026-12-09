@@ -1,0 +1,38 @@
+﻿name: ClassPulse Cloud AI Worker
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Runs automatically Mon-Fri at 09:00 AM IST (03:30 UTC)
+    - cron: "30 3 * * 1-5"
+
+jobs:
+  run-ai-detector:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout ClassPulse repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install AI & Backend dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r backend/requirements.txt
+          pip install ultralytics opencv-python-headless numpy requests pymongo
+
+      - name: Start FastAPI Backend & Run AI Engine
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          STREAM_URL: ${{ secrets.STREAM_URL }}
+        run: |
+          mkdir -p storage
+          cd backend && uvicorn app.main:app --host 127.0.0.1 --port 8000 &
+          sleep 4
+          cd ..
+          python scripts/create_admin.py
+          python ai/inference.py
