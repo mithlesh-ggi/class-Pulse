@@ -6,8 +6,8 @@ export function LiveMonitoring() {
   const [sessions, setSessions] = useState([]);
   const [timetables, setTimetables] = useState([]);
   const [cameras, setCameras] = useState([]);
-  const [sourceMode, setSourceMode] = useState("demo");
   const [streamErrors, setStreamErrors] = useState({});
+  const [retryTokens, setRetryTokens] = useState({});
 
   useEffect(() => {
     const load = () => {
@@ -42,24 +42,19 @@ export function LiveMonitoring() {
         meets_75_percent: "Pending",
       }));
 
+  const retryStream = (streamKey) => {
+    setStreamErrors((prev) => ({ ...prev, [streamKey]: false }));
+    setRetryTokens((prev) => ({ ...prev, [streamKey]: Date.now() }));
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-2xl font-bold text-slate-900">Live Classroom Monitoring</h2>
-        <div className="flex items-center gap-2 text-sm">
-          <span className="text-slate-600 font-medium">Feed Source:</span>
-          <select
-            value={sourceMode}
-            onChange={(e) => {
-              setStreamErrors({});
-              setSourceMode(e.target.value);
-            }}
-            className="border rounded-lg px-3 py-1.5 bg-white text-slate-800"
-          >
-            <option value="demo">Simulated Demo Feed (No Camera Needed)</option>
-            <option value="">Configured Camera RTSP / Video</option>
-          </select>
-        </div>
+        <span className="inline-flex items-center gap-2 text-xs font-medium px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+          Live RTSP / Camera Feed
+        </span>
       </div>
 
       {cards.length === 0 ? (
@@ -69,23 +64,35 @@ export function LiveMonitoring() {
       ) : (
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
           {cards.map((s) => {
-            const cam = cameras.find((c) => c.classroom_id === s.classroom_id) || cameras[0] || { id: 1 };
+            const cam = cameras.find((c) => c.classroom_id === s.classroom_id) || cameras[0];
+            const streamKey = `${s.id}-${cam?.id || "none"}`;
+            const hasError = Boolean(streamErrors[streamKey]);
+
             const params = new URLSearchParams({
               timetable_id: String(s.timetable_id || 1),
             });
-            if (sourceMode) params.set("source", sourceMode);
             if (token) params.set("token", token);
-
-            const streamKey = `${s.id}-${cam.id}-${sourceMode}`;
-            const hasError = Boolean(streamErrors[streamKey]);
+            if (retryTokens[streamKey]) params.set("t", String(retryTokens[streamKey]));
 
             return (
               <div key={s.id} className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
                 <div className="relative rounded-lg overflow-hidden bg-slate-950 aspect-video border border-slate-800 flex items-center justify-center">
-                  {hasError ? (
+                  {!cam ? (
                     <div className="text-center px-4 text-slate-400 text-xs space-y-1">
+                      <p className="font-semibold text-slate-200">No Camera Assigned</p>
+                      <p>Assign an RTSP camera to this classroom in Camera Management.</p>
+                    </div>
+                  ) : hasError ? (
+                    <div className="text-center px-4 text-slate-400 text-xs space-y-2">
                       <p className="font-semibold text-slate-200">Camera Stream Unavailable</p>
-                      <p>Switch Feed Source to Simulated Demo Feed or update the camera RTSP URL.</p>
+                      <p>Verify the RTSP URL in Camera Management and ensure the stream server is running.</p>
+                      <button
+                        type="button"
+                        onClick={() => retryStream(streamKey)}
+                        className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-white rounded text-xs font-medium"
+                      >
+                        Retry Stream
+                      </button>
                     </div>
                   ) : (
                     <img
@@ -96,7 +103,7 @@ export function LiveMonitoring() {
                     />
                   )}
                   <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-semibold tracking-wide">
-                    {sourceMode === "demo" ? "DEMO LIVE" : "LIVE"}
+                    LIVE
                   </span>
                 </div>
                 <div className="flex justify-between items-start">
