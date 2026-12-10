@@ -4,20 +4,43 @@ import { StatusBadge, ConfidenceBadge } from "../components/common/StatusBadge";
 
 export function LiveMonitoring() {
   const [sessions, setSessions] = useState([]);
+  const [timetables, setTimetables] = useState([]);
   const [cameras, setCameras] = useState([]);
-  const [sourceMode, setSourceMode] = useState("");
+  const [sourceMode, setSourceMode] = useState("demo");
+  const [streamErrors, setStreamErrors] = useState({});
 
   useEffect(() => {
     const load = () => {
-      api.get("/api/attendance").then((r) => setSessions(r.data));
-      api.get("/api/cameras").then((r) => setCameras(r.data));
+      api.get("/api/attendance").then((r) => setSessions(r.data || [])).catch(() => { });
+      api.get("/api/timetable").then((r) => setTimetables(r.data || [])).catch(() => { });
+      api.get("/api/cameras").then((r) => setCameras(r.data || [])).catch(() => { });
     };
     load();
     const id = setInterval(load, 4000);
     return () => clearInterval(id);
   }, []);
 
-  const streamBase = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+  const streamBase = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+  const token = localStorage.getItem("token") || "";
+
+  const cards =
+    sessions.length > 0
+      ? sessions
+      : timetables.map((t) => ({
+        id: `tt-${t.id}`,
+        timetable_id: t.id,
+        classroom_id: t.classroom_id,
+        classroom_name: t.classroom_name || `Room #${t.classroom_id}`,
+        period_name: t.period_name,
+        subject: t.subject,
+        teacher_name: t.teacher_name || `Teacher #${t.teacher_id}`,
+        start_status: "Scheduled",
+        teacher_present: "Pending",
+        confidence_score: 0,
+        confidence_color: "gray",
+        presence_ratio: 0,
+        meets_75_percent: "Pending",
+      }));
 
   return (
     <div className="space-y-4">
@@ -27,55 +50,81 @@ export function LiveMonitoring() {
           <span className="text-slate-600 font-medium">Feed Source:</span>
           <select
             value={sourceMode}
-            onChange={(e) => setSourceMode(e.target.value)}
+            onChange={(e) => {
+              setStreamErrors({});
+              setSourceMode(e.target.value);
+            }}
             className="border rounded-lg px-3 py-1.5 bg-white text-slate-800"
           >
+            <option value="demo">Simulated Demo Feed (No Camera Needed)</option>
             <option value="">Configured Camera RTSP / Video</option>
           </select>
         </div>
       </div>
 
-      <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {sessions.map((s) => {
-          const cam = cameras.find((c) => c.classroom_id === s.classroom_id) || cameras[0] || { id: 1 };
-          const query = `?timetable_id=${s.timetable_id || 1}${sourceMode ? `&source=${encodeURIComponent(sourceMode)}` : ""}`;
-          return (
-            <div key={s.id} className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
-              <div className="relative rounded-lg overflow-hidden bg-slate-950 aspect-video border border-slate-800">
-                <img
-                  src={`${streamBase}/api/stream/${cam.id}${query}`}
-                  alt={`Live stream ${s.classroom_name}`}
-                  className="w-full h-full object-cover"
-                />
-                <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-semibold tracking-wide">
-                  LIVE
-                </span>
+      {cards.length === 0 ? (
+        <div className="bg-white p-8 rounded-xl border border-slate-200 text-center text-slate-500">
+          No active sessions or timetable schedules found. Add a classroom and timetable entry first.
+        </div>
+      ) : (
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {cards.map((s) => {
+            const cam = cameras.find((c) => c.classroom_id === s.classroom_id) || cameras[0] || { id: 1 };
+            const params = new URLSearchParams({
+              timetable_id: String(s.timetable_id || 1),
+            });
+            if (sourceMode) params.set("source", sourceMode);
+            if (token) params.set("token", token);
+
+            const streamKey = `${s.id}-${cam.id}-${sourceMode}`;
+            const hasError = Boolean(streamErrors[streamKey]);
+
+            return (
+              <div key={s.id} className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+                <div className="relative rounded-lg overflow-hidden bg-slate-950 aspect-video border border-slate-800 flex items-center justify-center">
+                  {hasError ? (
+                    <div className="text-center px-4 text-slate-400 text-xs space-y-1">
+                      <p className="font-semibold text-slate-200">Camera Stream Unavailable</p>
+                      <p>Switch Feed Source to Simulated Demo Feed or update the camera RTSP URL.</p>
+                    </div>
+                  ) : (
+                    <img
+                      src={`${streamBase}/api/stream/${cam.id}?${params.toString()}`}
+                      alt={`Live stream ${s.classroom_name}`}
+                      onError={() => setStreamErrors((prev) => ({ ...prev, [streamKey]: true }))}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
+                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-semibold tracking-wide">
+                    {sourceMode === "demo" ? "DEMO LIVE" : "LIVE"}
+                  </span>
+                </div>
+                <div className="flex justify-between items-start">
+                  <div>
+                    <h3 className="font-bold text-slate-900">{s.classroom_name} - {s.period_name}</h3>
+                    <p className="text-xs text-slate-500">{s.subject} ({s.teacher_name})</p>
+                  </div>
+                  <StatusBadge status={s.start_status} />
+                </div>
+                <div className="p-3 bg-slate-50 rounded-lg text-sm space-y-1">
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">TEACHER PRESENT:</span>
+                    <StatusBadge status={s.teacher_present} />
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">CONFIDENCE SCORE:</span>
+                    <ConfidenceBadge score={s.confidence_score} color={s.confidence_color} />
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">PRESENCE RATIO:</span>
+                    <span className="font-semibold">{s.presence_ratio}% ({s.meets_75_percent})</span>
+                  </div>
+                </div>
               </div>
-              <div className="flex justify-between items-start">
-                <div>
-                  <h3 className="font-bold text-slate-900">{s.classroom_name} - {s.period_name}</h3>
-                  <p className="text-xs text-slate-500">{s.subject} ({s.teacher_name})</p>
-                </div>
-                <StatusBadge status={s.start_status} />
-              </div>
-              <div className="p-3 bg-slate-50 rounded-lg text-sm space-y-1">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">TEACHER PRESENT:</span>
-                  <StatusBadge status={s.teacher_present} />
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">CONFIDENCE SCORE:</span>
-                  <ConfidenceBadge score={s.confidence_score} color={s.confidence_color} />
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">PRESENCE RATIO:</span>
-                  <span className="font-semibold">{s.presence_ratio}% ({s.meets_75_percent})</span>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -418,10 +467,3 @@ export function UsersPage() {
     </div>
   );
 }
-
-
-
-
-
-
-
